@@ -157,6 +157,26 @@
       "name": "Glassnode Insights",
       "xmlUrl": "https://insights.glassnode.com/rss/",
       "htmlUrl": "https://insights.glassnode.com"
+    },
+    {
+      "name": "Delving Bitcoin（後量子）",
+      "xmlUrl": "https://delvingbitcoin.org/tag/post-quantum.rss",
+      "htmlUrl": "https://delvingbitcoin.org/tag/post-quantum"
+    },
+    {
+      "name": "Ethereum Research（後量子）",
+      "xmlUrl": "https://ethresear.ch/tag/post-quantum.rss",
+      "htmlUrl": "https://ethresear.ch/tag/post-quantum"
+    },
+    {
+      "name": "Ethereum Magicians（後量子）",
+      "xmlUrl": "https://ethereum-magicians.org/tag/post-quantum.rss",
+      "htmlUrl": "https://ethereum-magicians.org/tag/post-quantum"
+    },
+    {
+      "name": "Ethereum Foundation Blog",
+      "xmlUrl": "https://blog.ethereum.org/feed.xml",
+      "htmlUrl": "https://blog.ethereum.org"
     }
   ],
   "categories": {
@@ -192,6 +212,10 @@
       "emoji": "🔑",
       "label": "錢包與託管"
     },
+    "quantum-risk": {
+      "emoji": "⚛️",
+      "label": "量子運算風險"
+    },
     "other": {
       "emoji": "📝",
       "label": "其他"
@@ -202,8 +226,8 @@
     "audience": "對加密資產資金安全與風險管理決策者的價值：是否會改變我們對某個交易所、穩定幣、協議、鏈或託管方式的信任程度",
     "relevanceRubric": {
       "score10": "直接威脅資金安全的重大事件：交易所倒閉或停止提領、主流穩定幣脫鉤、大額協議遭駭、監管凍結資產、託管方出事",
-      "score7to9": "會改變風險評估的實質訊息：漏洞揭露與事後分析、儲備證明疑慮、重大執法行動、L2/跨鏈橋的信任假設變更、新的攻擊手法",
-      "score4to6": "值得追蹤但尚未構成行動理由：審計報告、監管諮詢文件、風險框架與標準、產業威脅統計",
+      "score7to9": "會改變風險評估的實質訊息：漏洞揭露與事後分析、儲備證明疑慮、重大執法行動、L2/跨鏈橋的信任假設變更、新的攻擊手法、量子破解能力的實質突破或 BTC/ETH 抗量子升級的狀態變更（BIP/EIP 進入啟用流程、主網時程確定、舊幣凍結方案定案）",
+      "score4to6": "值得追蹤但尚未構成行動理由：審計報告、監管諮詢文件、風險框架與標準、產業威脅統計、後量子密碼學的研究討論與提案草稿",
       "score1to3": "與資金安全無關：價格走勢、融資輪、產品行銷、一般市場評論"
     },
     "categoryDescriptions": {
@@ -215,9 +239,10 @@
       "regulation": "各國執法行動、制裁名單、VASP 註冊與牌照、監管指引與新規、法院判決",
       "threat-research": "威脅情報報告、攻擊手法統計、洗錢與資金流向分析、產業年度／季度安全回顧",
       "wallet-custody": "錢包授權風險、簽名詐騙、硬體錢包韌體、私鑰管理、託管與自保管方案比較",
+      "quantum-risk": "量子電腦對 ECDSA/Schnorr/BLS 簽章與私鑰的威脅：量子硬體里程碑、BTC 抗量子 BIP（如 BIP-360）、ETH 後量子路線圖與 EIP、公鑰已曝光地址的存量、舊幣凍結或遷移方案、錢包與託管方的後量子支援",
       "other": "以上都不太適合的"
     },
-    "keywordInstruction": "用英文，簡短，如 \"exploit\", \"depeg\", \"proof of reserves\", \"bridge hack\", \"oracle manipulation\", \"sanctions\", \"custody\", \"rug pull\", \"governance attack\"",
+    "keywordInstruction": "用英文，簡短，如 \"exploit\", \"depeg\", \"proof of reserves\", \"bridge hack\", \"oracle manipulation\", \"sanctions\", \"custody\", \"rug pull\", \"governance attack\", \"post-quantum\"",
     "summaryRole": "你是一個加密資產風控分析師，熟悉智能合約攻擊手法、交易所與穩定幣的償付能力分析、跨鏈橋信任假設、以及各國虛擬資產監管框架。摘要時請保留具體數字（損失金額、脫鉤幅度、受影響資產規模）與受影響的具名對象。",
     "summaryDomainHint": "攻擊手法名稱、協議與交易所名稱、監管機關與法規名稱、風險術語",
     "highlightsDomain": "加密資產風控圈"
