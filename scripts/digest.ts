@@ -9,7 +9,7 @@ import process from 'node:process';
 
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 const OPENAI_DEFAULT_API_BASE = 'https://api.openai.com/v1';
-const OPENAI_DEFAULT_MODEL = 'gpt-5-mini';
+const OPENAI_DEFAULT_MODEL = 'gpt-5.6-luna';
 const FEED_FETCH_TIMEOUT_MS = 15_000;
 const FEED_CONCURRENCY = 10;
 const GEMINI_BATCH_SIZE = 20;
@@ -451,7 +451,7 @@ async function callOpenAICompatible(
 }
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
-const ANTHROPIC_DEFAULT_MODEL = 'claude-sonnet-4-5-20250929';
+const ANTHROPIC_DEFAULT_MODEL = 'claude-sonnet-5-5';
 
 async function callAnthropic(prompt: string, apiKey: string, model?: string): Promise<string> {
   const response = await fetch(ANTHROPIC_API_URL, {
@@ -465,12 +465,11 @@ async function callAnthropic(prompt: string, apiKey: string, model?: string): Pr
       model: model || ANTHROPIC_DEFAULT_MODEL,
       // 15-article summary+trading batches exceed 4096 output tokens and get
       // truncated → JSON parse fails → the whole batch defaults to stars:0.
-      // Match the OpenAI-compatible path (16384); sonnet-4-5 allows far more.
-      max_tokens: 16384,
+      // Thinking tokens count toward this too. Sonnet 5.5 rejects temperature
+      // and top_p, so depth is set through effort alone.
+      max_tokens: 32000,
+      output_config: { effort: 'medium' },
       messages: [{ role: 'user', content: prompt }],
-      // Newer Claude models reject temperature + top_p together; keep only
-      // temperature for deterministic scoring (top_p was redundant here).
-      temperature: 0.3,
     }),
   });
 
@@ -481,9 +480,53 @@ async function callAnthropic(prompt: string, apiKey: string, model?: string): Pr
 
   const data = await response.json() as {
     content?: Array<{ type: string; text: string }>;
+    stop_reason?: string;
   };
 
-  return data.content?.find(c => c.type === 'text')?.text || '';
+  const text = data.content?.filter(c => c.type === 'text').map(c => c.text).join('') || '';
+  if (!text || data.stop_reason === 'refusal') {
+    throw new Error(`Anthropic returned no usable text (stop_reason=${data.stop_reason})`);
+  }
+  return text;
+}
+
+// Last resort once every paid API is out of credit: the claude CLI on this
+// machine's subscription, the same login the deep analyses already run on. On
+// 2026-10-08 Anthropic and OpenAI were both empty and every report went out as
+// an unscored list of articles with 0 stars across the board.
+const CLAUDE_CLI_TIMEOUT_MS = 600_000;
+
+async function callClaudeCli(prompt: string): Promise<string> {
+  const env = { ...process.env };
+  // With ANTHROPIC_API_KEY set the CLI bills that key instead of the
+  // subscription, and that key is exactly the one with no credit left.
+  delete env.ANTHROPIC_API_KEY;
+  const proc = Bun.spawn(['claude', '-p', '--safe-mode', '--permission-mode', 'default', '--output-format', 'text'], {
+    stdin: new Blob([prompt]),
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env,
+  });
+  const timer = setTimeout(() => proc.kill(), CLAUDE_CLI_TIMEOUT_MS);
+  const [out, err] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ]);
+  const code = await proc.exited;
+  clearTimeout(timer);
+  if (code !== 0 || !out.trim()) {
+    throw new Error(`claude CLI failed (exit ${code}): ${(err.trim() || out.trim()).slice(0, 300)}`);
+  }
+  return out;
+}
+
+// Out of credit, locked out, or the model was retired, as opposed to a transient
+// error the caller's own retry should handle. Only these switch the run to the
+// CLI for good. Both paid models were retired by 2026-12-11 and their 404s were
+// not recognised here, so every report went out with 0 stars again.
+function isExhausted(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return /insufficient_quota|credit_balance|credit balance|no credits|model_not_found|\(401\)|\(402\)|\(404\)/i.test(msg);
 }
 
 function inferOpenAIModel(apiBase: string): string {
@@ -510,6 +553,8 @@ function createAIClient(config: {
     openaiModel: config.openaiModel?.trim() || '',
     geminiEnabled: Boolean(config.geminiApiKey?.trim()),
     fallbackLogged: false,
+    useCli: false,
+    cliLogged: false,
   };
 
   if (!state.openaiModel) {
@@ -518,21 +563,29 @@ function createAIClient(config: {
 
   return {
     async call(prompt: string): Promise<string> {
+      const toCli = (from: string, error: unknown): Promise<string> => {
+        if (!state.cliLogged) {
+          const reason = error instanceof Error ? error.message : String(error);
+          console.warn(`[digest] ${from} unavailable, falling back to claude CLI (subscription). Reason: ${reason.slice(0, 300)}`);
+          state.cliLogged = true;
+        }
+        state.useCli = true;
+        return callClaudeCli(prompt);
+      };
+      if (state.useCli) return callClaudeCli(prompt);
+
       // 1. Try Anthropic first (highest priority)
       if (state.anthropicEnabled && state.anthropicApiKey) {
         try {
           return await callAnthropic(prompt, state.anthropicApiKey, state.anthropicModel || undefined);
         } catch (error) {
-          if (state.geminiApiKey || state.openaiApiKey) {
-            if (!state.fallbackLogged) {
-              console.warn(`[digest] Anthropic failed, falling back. Reason: ${error instanceof Error ? error.message : String(error)}`);
-              state.fallbackLogged = true;
-            }
-            state.anthropicEnabled = false;
-            // fall through to Gemini or OpenAI
-          } else {
-            throw error;
+          if (!state.geminiApiKey && !state.openaiApiKey) return toCli('Anthropic', error);
+          if (!state.fallbackLogged) {
+            console.warn(`[digest] Anthropic failed, falling back. Reason: ${error instanceof Error ? error.message : String(error)}`);
+            state.fallbackLogged = true;
           }
+          state.anthropicEnabled = false;
+          // fall through to Gemini or OpenAI
         }
       }
 
@@ -541,25 +594,28 @@ function createAIClient(config: {
         try {
           return await callGemini(prompt, state.geminiApiKey);
         } catch (error) {
-          if (state.openaiApiKey) {
-            if (!state.fallbackLogged) {
-              const reason = error instanceof Error ? error.message : String(error);
-              console.warn(`[digest] Gemini failed, switching to OpenAI-compatible fallback (${state.openaiApiBase}, model=${state.openaiModel}). Reason: ${reason}`);
-              state.fallbackLogged = true;
-            }
-            state.geminiEnabled = false;
-            return callOpenAICompatible(prompt, state.openaiApiKey, state.openaiApiBase, state.openaiModel);
+          if (!state.openaiApiKey) return toCli('Gemini', error);
+          if (!state.fallbackLogged) {
+            const reason = error instanceof Error ? error.message : String(error);
+            console.warn(`[digest] Gemini failed, switching to OpenAI-compatible fallback (${state.openaiApiBase}, model=${state.openaiModel}). Reason: ${reason}`);
+            state.fallbackLogged = true;
           }
-          throw error;
+          state.geminiEnabled = false;
         }
       }
 
       // 3. Try OpenAI-compatible
       if (state.openaiApiKey) {
-        return callOpenAICompatible(prompt, state.openaiApiKey, state.openaiApiBase, state.openaiModel);
+        try {
+          return await callOpenAICompatible(prompt, state.openaiApiKey, state.openaiApiBase, state.openaiModel);
+        } catch (error) {
+          if (isExhausted(error)) return toCli('OpenAI-compatible', error);
+          throw error;
+        }
       }
 
-      throw new Error('No AI API key configured. Set ANTHROPIC_API_KEY, GEMINI_API_KEY, and/or OPENAI_API_KEY.');
+      // 4. No paid key at all
+      return toCli('Paid APIs', new Error('no API key configured'));
     },
   };
 }
@@ -1439,7 +1495,7 @@ Environment:
   GEMINI_API_KEY   Gemini API key. Get one at https://aistudio.google.com/apikey
   OPENAI_API_KEY   Optional fallback key for OpenAI-compatible APIs
   OPENAI_API_BASE  Optional fallback base URL (default: https://api.openai.com/v1)
-  OPENAI_MODEL     Optional fallback model (default: deepseek-chat for DeepSeek base, else gpt-4o-mini)
+  OPENAI_MODEL     Optional fallback model (default: deepseek-chat for DeepSeek base, else gpt-5.6-luna)
 
   API keys can also be set in ~/.hn-daily-digest/config.json (env vars take priority).
 
